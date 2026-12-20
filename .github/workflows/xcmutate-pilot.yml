@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  XCMUTATE_REF: main
+  XCMUTATE_REF: swiftpm-runner-name
 jobs:
   verify:
     if: github.repository == 'RyoHirota68/swift-argument-parser'
