@@ -1,9 +1,11 @@
 name: xcmutate pilot
 on:
   push:
-    branches: [experiment/xcmutate]
+    branches: [experiment/xcmutate-114]
 permissions:
   contents: read
+env:
+  XCMUTATE_REF: main
 jobs:
   verify:
     if: github.repository == 'RyoHirota68/swift-argument-parser'
@@ -16,30 +18,31 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install xcmutate 0.20.0
+      - uses: actions/checkout@v6
+        with:
+          repository: RyoHirota68/xcmutate
+          ref: ${{ env.XCMUTATE_REF }}
+          path: xcmutate-src
+          persist-credentials: false
+      - name: Build xcmutate
         run: |
-          git rev-parse HEAD
           swift --version
-          cd "$RUNNER_TEMP"
-          mkdir -p reports
-          name=xcmutate-0.20.0-macos-universal
-          base=https://github.com/RyoHirota68/xcmutate/releases/download/v0.20.0
-          curl --retry 3 -fsSLO "$base/$name.tar.gz"
-          curl --retry 3 -fsSLO "$base/$name.tar.gz.sha256"
-          shasum -a 256 -c "$name.tar.gz.sha256"
-          tar -xzf "$name.tar.gz"
-          "$name/xcmutate" --version
-          echo "$PWD/$name" >> "$GITHUB_PATH"
-      - name: Mutation test with baseline
+          mv xcmutate-src "$RUNNER_TEMP/xcmutate-src"
+          cd "$RUNNER_TEMP/xcmutate-src" && git log --oneline -1 && swift build -c release
+          echo "$RUNNER_TEMP/xcmutate-src/.build/release" >> "$GITHUB_PATH"
+      - name: Run the three mutants of issue 114
         run: |
-          out="$RUNNER_TEMP/reports"
+          out="$RUNNER_TEMP/reports"; mkdir -p "$out"
           src="Sources/ArgumentParser/Utilities/StringExtensions.swift"
-          xcmutate list --keys "$src" > "$out/list.txt"
-          head -12 "$out/list.txt"
-          selected=()
-          xcmutate run --package . --runner swiftpm --only-testing ArgumentParserUnitTests --max-mutants 36 \
-            --report json:"$out/result.json" --report html:"$out/result.html" \
-            "$src" 2>&1 | tee "$out/run.txt"
+          xcmutate run --package . --runner swiftpm --only-testing ArgumentParserUnitTests \
+            --only "$src::extension StringProtocol.addingIntercappedPrefix(_:)::return-value::1780197dc2cc2b98" \
+            --only "$src::extension StringProtocol.convertedToSnakeCase(separator:)::negation-removal::2a63b22b140ec365" \
+            --only "$src::extension Character.isValidForName::condition-negation::e322a493602447e9" \
+            --work-dir "$RUNNER_TEMP/wd" --report json:"$out/result.json" \
+            "$src" 2>&1 | tee "$out/run.txt" || true
+          cp -R "$RUNNER_TEMP/wd/logs" "$out/logs" || true
+          find "$RUNNER_TEMP/wd" -name "*.xml" -newer "$out/run.txt" -o -name "*.xml" -path "*results*" | head -20
+          cp -R "$RUNNER_TEMP/wd/results" "$out/results" 2>/dev/null || true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
