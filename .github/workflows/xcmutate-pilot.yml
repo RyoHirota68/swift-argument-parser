@@ -30,16 +30,27 @@ jobs:
           tar -xzf "$name.tar.gz"
           "$name/xcmutate" --version
           echo "$PWD/$name" >> "$GITHUB_PATH"
-      - name: Mutation test with baseline
+      - name: Recheck against broader test selection before the change
         run: |
           out="$RUNNER_TEMP/reports"
-          src="Sources/ArgumentParser/Utilities/StringExtensions.swift"
-          xcmutate list --keys "$src" > "$out/list.txt"
-          head -12 "$out/list.txt"
-          selected=()
-          xcmutate run --package . --runner swiftpm --only-testing ArgumentParserUnitTests --max-mutants 36 \
-            --report json:"$out/result.json" --report html:"$out/result.html" \
-            "$src" 2>&1 | tee "$out/run.txt"
+          xcmutate run --package . --runner swiftpm --only 'Sources/ArgumentParser/Utilities/StringExtensions.swift::extension StringProtocol.editDistance(to:)::boundary::0b342a38bb2a328c' \
+            --report json:"$out/before.json" --report html:"$out/before.html" \
+            'Sources/ArgumentParser/Utilities/StringExtensions.swift' 2>&1 | tee "$out/before.txt"
+      - name: Apply test change and recheck
+        if: always()
+        run: |
+          git fetch --depth=1 origin e2ccf51e3652309db520a270ff27a3e56222b4dd
+          git restore --source=FETCH_HEAD -- 'Tests/ArgumentParserUnitTests/StringEditDistanceTests.swift'
+          git diff --check
+          git diff --stat
+          out="$RUNNER_TEMP/reports"
+          xcmutate run --package . --runner swiftpm --only 'Sources/ArgumentParser/Utilities/StringExtensions.swift::extension StringProtocol.editDistance(to:)::boundary::0b342a38bb2a328c' \
+            --report json:"$out/after.json" --report html:"$out/after.html" \
+            'Sources/ArgumentParser/Utilities/StringExtensions.swift' 2>&1 | tee "$out/after.txt"
+      - name: Test suite
+        if: always()
+        run: |
+          swift test 2>&1 | tee "$RUNNER_TEMP/reports/tests.txt" | tail -20
       - uses: actions/upload-artifact@v6
         if: always()
         with:
